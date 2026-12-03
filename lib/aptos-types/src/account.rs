@@ -103,36 +103,39 @@ impl FromStr for AccountAddress {
     /// <https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-40.md>.
     fn from_str(s: &str) -> Result<Self, AccountAddressParseError> {
         // Assert the string starts with 0x.
-        if !s.starts_with("0x") {
+        let Some(hex_str) = s.strip_prefix("0x") else {
             return Err(AccountAddressParseError::Leading0XRequired);
+        };
+
+        // SHORT form can have an odd number of hex chars (e.g. 0x1), so pad it to whole bytes.
+        let bytes = if hex_str.len() % 2 == 1 {
+            hex::decode(format!("0{hex_str}"))?
+        } else {
+            hex::decode(hex_str)?
+        };
+
+        if bytes.is_empty() || bytes.len() > <H256>::BYTES_LEN {
+            return Err(AccountAddressParseError::InvalidLength(bytes.len()));
         }
 
-        let address = hex::decode(&s[2..])?;
+        let mut address = [0; 32];
+        address[<H256>::BYTES_LEN - bytes.len()..].copy_from_slice(&bytes);
+        let address = Self(FixedBytes::new(address));
 
         // Check if the address is in LONG form. If it is not, this is only allowed for
         // special addresses, in which case we check it is in proper SHORT form.
-        match address.len() {
-            32 => Ok(Self(FixedBytes::new(address.try_into().unwrap()))),
-            1 => {
-                let b = address[0];
-
-                if is_special_byte(b) {
-                    return Err(AccountAddressParseError::LongFormRequiredUnlessSpecial);
-                }
-
-                // 0x + one hex char is the only valid SHORT form for special addresses.
-                if s.len() != 3 {
-                    return Err(AccountAddressParseError::InvalidPaddingZeroes);
-                }
-
-                let mut address = [0; 32];
-
-                address[32 - 1] = b;
-
-                Ok(Self(FixedBytes::new(address)))
+        if hex_str.len() != <H256>::BYTES_LEN * 2 {
+            if !address.is_special() {
+                return Err(AccountAddressParseError::LongFormRequiredUnlessSpecial);
             }
-            len => Err(AccountAddressParseError::InvalidLength(len)),
+
+            // 0x + one hex char is the only valid SHORT form for special addresses.
+            if hex_str.len() != 1 {
+                return Err(AccountAddressParseError::InvalidPaddingZeroes);
+            }
         }
+
+        Ok(address)
     }
 }
 
@@ -141,7 +144,121 @@ impl fmt::Display for AccountAddress {
         if self.is_special() {
             f.write_fmt(format_args!("0x{:x}", self.0.as_ref()[32 - 1]))
         } else {
-            self.0.fmt(f)
+            f.write_fmt(format_args!("0x{}", self.0))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hex_literal::hex;
+
+    use super::*;
+
+    fn special(b: u8) -> AccountAddress {
+        let mut address = [0; 32];
+        address[31] = b;
+        AccountAddress(FixedBytes::new(address))
+    }
+
+    #[test]
+    fn special_short_form_parses() {
+        for b in 0..0x10 {
+            assert_eq!(
+                format!("0x{b:x}").parse::<AccountAddress>().unwrap(),
+                special(b)
+            );
+        }
+    }
+
+    #[test]
+    fn long_form_parses() {
+        let address = AccountAddress(FixedBytes::new(hex!(
+            "dc08d8da6e3de03f62fdab618dc36f2e4e9cd70b03722c1d46df767370602771"
+        )));
+
+        assert_eq!(
+            "0xdc08d8da6e3de03f62fdab618dc36f2e4e9cd70b03722c1d46df767370602771"
+                .parse::<AccountAddress>()
+                .unwrap(),
+            address
+        );
+
+        // LONG form is accepted for special addresses too
+        assert_eq!(
+            "0x0000000000000000000000000000000000000000000000000000000000000001"
+                .parse::<AccountAddress>()
+                .unwrap(),
+            special(1)
+        );
+    }
+
+    #[test]
+    fn display() {
+        assert_eq!(special(0x1).to_string(), "0x1");
+        assert_eq!(special(0xf).to_string(), "0xf");
+        assert_eq!(
+            special(0x10).to_string(),
+            "0x0000000000000000000000000000000000000000000000000000000000000010"
+        );
+    }
+
+    #[test]
+    fn display_round_trips() {
+        let addresses = (0..=0xff)
+            .map(special)
+            .chain([AccountAddress(FixedBytes::new(hex!(
+                "dc08d8da6e3de03f62fdab618dc36f2e4e9cd70b03722c1d46df767370602771"
+            )))]);
+
+        for address in addresses {
+            assert_eq!(
+                address.to_string().parse::<AccountAddress>().unwrap(),
+                address
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_non_strict_forms() {
+        assert!(matches!(
+            "1".parse::<AccountAddress>(),
+            Err(AccountAddressParseError::Leading0XRequired)
+        ));
+        assert!(matches!(
+            "0000000000000000000000000000000000000000000000000000000000000001"
+                .parse::<AccountAddress>(),
+            Err(AccountAddressParseError::Leading0XRequired)
+        ));
+        assert!(matches!(
+            "0x01".parse::<AccountAddress>(),
+            Err(AccountAddressParseError::InvalidPaddingZeroes)
+        ));
+        assert!(matches!(
+            "0x001".parse::<AccountAddress>(),
+            Err(AccountAddressParseError::InvalidPaddingZeroes)
+        ));
+        assert!(matches!(
+            "0x10".parse::<AccountAddress>(),
+            Err(AccountAddressParseError::LongFormRequiredUnlessSpecial)
+        ));
+        assert!(matches!(
+            "0xdc08d8da6e3de03f62fdab618dc36f2e4e9cd70b03722c1d46df76737060277"
+                .parse::<AccountAddress>(),
+            Err(AccountAddressParseError::LongFormRequiredUnlessSpecial)
+        ));
+        assert!(matches!(
+            "0x".parse::<AccountAddress>(),
+            Err(AccountAddressParseError::InvalidLength(0))
+        ));
+        assert!(matches!(
+            "0xg".parse::<AccountAddress>(),
+            Err(AccountAddressParseError::HexDecode(_))
+        ));
+        assert!(matches!(
+            "0x000000000000000000000000000000000000000000000000000000000000000001"
+                .parse::<AccountAddress>(),
+            Err(AccountAddressParseError::InvalidLength(33))
+        ));
     }
 }
