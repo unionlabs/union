@@ -164,7 +164,7 @@ impl ClientBootstrapModuleServer for Module {
             .aptos_client
             .get_account_resource(
                 vault_addr.into(),
-                &format!("0x{}::ibc::IBCStore", self.ibc_handler_address),
+                &format!("{}::ibc::IBCStore", self.ibc_handler_address),
             )
             .await
             .unwrap()
