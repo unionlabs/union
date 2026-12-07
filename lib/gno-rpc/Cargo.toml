@@ -9,7 +9,7 @@ publish      = { workspace = true }
 repository   = { workspace = true }
 
 [package.metadata.crane]
-# test-include = ["lib/cometbft-rpc/testdata"]
+test-include = ["lib/gno-rpc/testdata/"]
 
 [lints]
 workspace = true
