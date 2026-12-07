@@ -127,3 +127,7 @@ The official docs are hosted [here][docs]. Each individual component also has ac
 [typescript]: https://www.typescriptlang.org/
 [union.build]: https://union.build
 [`cometbls`]: https://github.com/unionlabs/cometbls
+
+## Related MCP resources
+
+- [DeFiLlama TVL and Stablecoins MCP](https://mcpstamp.com/free-servers/defillama-tvl-stablecoins-mcp/) delivers zero-key cross-chain TVL, protocol liquidity, and stablecoin supply data.
