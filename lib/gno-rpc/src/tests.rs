@@ -1,8 +1,14 @@
-#![allow(dead_code)]
-
 use std::{fmt::Debug, path::Path};
 
+use gno_types::{
+    InfoResponse, NodeInfo, NodeInfoOther, PublicKey, ResponseBase, VersionInfo,
+    node_info_other::TxIndex,
+};
+use hex_literal::hex;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use unionlabs::{google::protobuf::timestamp::Timestamp, primitives::Bech32};
+
+use crate::rpc_types::{AbciInfoResponse, StatusResponse, SyncInfo, ValidatorInfo};
 
 #[track_caller]
 fn ensure_json<T: DeserializeOwned + PartialEq + Debug>(path: impl AsRef<Path>, t: T) {
@@ -26,6 +32,89 @@ struct JsonRpcResponse<T> {
     jsonrpc: String,
     id: i32,
     result: T,
+}
+
+// Captured from the Onyx testnet at block 1697631.
+#[test]
+fn abci_info() {
+    ensure_json(
+        "testdata/onyx-abci-info.json",
+        AbciInfoResponse {
+            response: InfoResponse {
+                response_base: ResponseBase {
+                    error: None,
+                    data: Some(b"gnoland".into()),
+                    events: None,
+                    log: String::new(),
+                    info: String::new(),
+                },
+                abci_version: String::new(),
+                app_version: String::new(),
+                last_block_height: 1_697_631.try_into().unwrap(),
+                last_block_app_hash: hex!(
+                    "1c922fee136221f64f85f765108a7d712eae321d3eb436fa61cc44fc10b08c87"
+                )
+                .into(),
+            },
+        },
+    );
+}
+
+#[test]
+fn status() {
+    ensure_json(
+        "testdata/onyx-status.json",
+        StatusResponse {
+            node_info: NodeInfo {
+                version_set: [
+                    ("abci", "v1.0.0-rc.0"),
+                    ("app", ""),
+                    ("bft", "v1.0.0-rc.0"),
+                    ("blockchain", "v1.0.0-rc.0"),
+                    ("p2p", "v1.0.0-rc.0"),
+                ]
+                .into_iter()
+                .map(|(name, version)| VersionInfo {
+                    name: name.to_owned(),
+                    version: version.to_owned(),
+                    optional: false,
+                })
+                .collect(),
+                net_address: "g1m7z09peykm6tlj8y6947ehzdyjsxf92gjan93m@0.0.0.0:26656".to_owned(),
+                network: "onyx-1".to_owned(),
+                version: "v1.0.0-rc.0".to_owned(),
+                channels: hex!("40202122233050").into(),
+                moniker: "gno-core-rpc-public-i-0cf972b01cb4c2911".to_owned(),
+                other: NodeInfoOther {
+                    tx_index: TxIndex::Off,
+                    rpc_address: "tcp://0.0.0.0:26657".to_owned(),
+                },
+            },
+            sync_info: SyncInfo {
+                latest_block_hash: Some(
+                    hex!("092c00107d36c263ffb9ab2c5f923db90009f833a0b7dc65c1afd842e4be5a7d").into(),
+                ),
+                latest_app_hash: Some(
+                    hex!("1c922fee136221f64f85f765108a7d712eae321d3eb436fa61cc44fc10b08c87").into(),
+                ),
+                latest_block_height: 1_697_631,
+                latest_block_time: Timestamp::try_from_unix_nanos(1_796_678_210_662_643_343)
+                    .unwrap(),
+                catching_up: false,
+            },
+            validator_info: ValidatorInfo {
+                address: Bech32::new(
+                    "g".to_owned(),
+                    hex!("7879069a69f7f3373a2845145c2cbb023e3c8241").into(),
+                ),
+                pub_key: PublicKey::Ed25519(
+                    hex!("4ca8806c8c7c993e23c375be9dedd99e188b8f570ca0a5ccf9fb99c269fa8d30").into(),
+                ),
+                voting_power: 0,
+            },
+            build_version: Some("v1.8.1-rc.1".to_owned()),
+        },
+    );
 }
 
 // mod validators {
